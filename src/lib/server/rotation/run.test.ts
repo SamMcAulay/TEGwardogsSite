@@ -33,6 +33,19 @@ describe('rotationLook', () => {
     expect(write).toHaveBeenCalledWith('s1', [e, e]);
   });
 
+  test('a mode change rewrites the queued pick, keeping the plan', async () => {
+    const { store, write, deps } = setup(M1);
+    store.setRotationEnabled('s1', true, ['old'], 'staff');
+    await rotationLook(deps);
+    const before = store.rotationServer('s1')!;
+    store.setRotationMode('s1', 'infantry');
+    await rotationLook(deps);
+    const after = store.rotationServer('s1')!;
+    expect(after).toMatchObject({ nextKey: before.nextKey, later: before.later, written: true, mode: 'infantry' });
+    const e = configEntry(entryOf(...(after.nextKey!.split('/') as [string, string]))!, 'infantry');
+    expect(write).toHaveBeenLastCalledWith('s1', [e, e]);
+  });
+
   test('the same match again: nothing more', async () => {
     const { store, write, deps } = setup(M1);
     store.setRotationEnabled('s1', true, ['old'], 'staff');

@@ -26,10 +26,10 @@ const LIGHTING: Record<Kind, string> = { clear: 'DayClear', morning: 'DayEarlyCl
 const MAPS: { map: string; mapId: string; experiences: string; kinds: Kind[]; lighting?: Partial<Record<Kind, string>> }[] = [
   // Sabatulo has no morning lighting (the game takes DayClear, DayLateClear, DayLateGray, DayLateRain):
   // clear late afternoon stands in, so it has three settings with the same odds as the other maps.
-  { map: 'Sabatulo', mapId: 'Russia', experiences: 'Moscow_KOTH_01+KOTH_LimitedGear', kinds: ['clear', 'morning', 'rain'], lighting: { morning: 'DayLateClear' } },
-  { map: 'Bakurani', mapId: 'Kavkazi', experiences: 'Bakurani_KOTH_02+KOTH_LimitedGear', kinds: ['clear', 'morning', 'rain'] },
-  { map: 'Ozeti', mapId: 'Europe', experiences: 'Madrid_KOTH_01+KOTH_LimitedGear', kinds: ['clear', 'morning', 'rain'] },
-  { map: 'Zestafona', mapId: 'NorthAmerica', experiences: 'Detroit_KOTH_01+KOTH_LimitedGear', kinds: ['clear', 'morning', 'rain'] },
+  { map: 'Sabatulo', mapId: 'Russia', experiences: 'Moscow_KOTH_01', kinds: ['clear', 'morning', 'rain'], lighting: { morning: 'DayLateClear' } },
+  { map: 'Bakurani', mapId: 'Kavkazi', experiences: 'Bakurani_KOTH_02', kinds: ['clear', 'morning', 'rain'] },
+  { map: 'Ozeti', mapId: 'Europe', experiences: 'Madrid_KOTH_01', kinds: ['clear', 'morning', 'rain'] },
+  { map: 'Zestafona', mapId: 'NorthAmerica', experiences: 'Detroit_KOTH_01', kinds: ['clear', 'morning', 'rain'] },
 ];
 
 export const POOL: readonly PoolEntry[] = MAPS.flatMap((m) =>
@@ -106,5 +106,14 @@ export function plan(scores: Map<string, number>, playing: string | null, queue:
   return out;
 }
 
+/** The game's modifier on every map in the rotation, chosen per server by staff. */
+export type Mode = 'limited' | 'infantry' | 'normal';
+export const MODES: Record<Mode, { name: string; modifier: string }> = {
+  limited: { name: 'Limited gear', modifier: '+KOTH_LimitedGear' },
+  infantry: { name: 'Infantry only', modifier: '+KOTH_InfantryOnly' },
+  normal: { name: 'Normal', modifier: '' },
+};
+
 /** The entry as a config document rotation line's value. */
-export const configEntry = (e: PoolEntry) => `(Map="${e.mapId}",Experiences="${e.experiences}",Lighting="${e.lighting}")`;
+export const configEntry = (e: PoolEntry, mode: Mode = 'limited') =>
+  `(Map="${e.mapId}",Experiences="${e.experiences}${MODES[mode].modifier}",Lighting="${e.lighting}")`;

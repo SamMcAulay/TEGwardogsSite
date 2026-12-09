@@ -7,15 +7,16 @@ import { ago, int } from '@/lib/format';
 import { lightingName } from '@/lib/game';
 import { currentAdmin } from '@/lib/server/accounts/admin';
 import { getServers } from '@/lib/server/data';
-import { AHEAD, chances, entryOf, LEAN, POOL, scoresOf, START, STEP } from '@/lib/server/rotation/pool';
+import { AHEAD, chances, entryOf, LEAN, MODES, POOL, scoresOf, START, STEP } from '@/lib/server/rotation/pool';
 import { one } from '@/lib/url';
 import { AdminNav } from '../nav';
-import { switchRotation } from './actions';
+import { setRotationMode, switchRotation } from './actions';
 
 // Staff only, like /admin: everyone else gets the ordinary 404.
 export const metadata: Metadata = { title: 'Map rotation', robots: { index: false, follow: false } };
 
 const DONE: Record<string, string> = {
+  mode: 'Mode saved. It starts from the next match: the map already queued is rewritten with it within 15 seconds.',
   on: 'Switched on. The next map is picked within 15 seconds.',
   off: 'Switched off, and the rotation it had before is back on the server.',
   nokey: 'The site has no Warcon key that may change the rotation (WARCON_ROTATION_TOKEN).',
@@ -112,6 +113,17 @@ export default async function RotationPage({ searchParams }: PageProps<'/admin/r
                           {state.changedBy && ` by ${state.changedBy}`}
                         </span>
                       )}
+                    </form>
+                    <form action={setRotationMode} className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+                      <input type="hidden" name="serverId" value={s.id} />
+                      <label htmlFor={`mode-${s.id}`}>Mode</label>
+                      <select id={`mode-${s.id}`} name="mode" defaultValue={state?.mode ?? 'limited'} className="rounded-2xl border-[3px] border-edge bg-surface-2 px-2 py-1 text-sm outline-none focus:border-accent">
+                        {Object.entries(MODES).map(([k, m]) => (
+                          <option key={k} value={k}>{m.name}</option>
+                        ))}
+                      </select>
+                      <button className={buttonClass('secondary')} disabled={!canWrite}>Save</button>
+                      {!on && <span className="text-xs text-muted">used while the weighted rotation is on</span>}
                     </form>
                     {on && (
                       <p className="mb-4 text-sm">

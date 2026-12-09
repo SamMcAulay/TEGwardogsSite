@@ -39,9 +39,10 @@ export async function rotationLook(deps: RotationDeps): Promise<{ notes: string[
       if (!open) continue;
       const write = async (key: string) => {
         // Switched off since this look began: its old rotation is going back, so leave it be.
-        if (!deps.store.rotationServer(id)?.enabled) throw new Error('switched off');
+        const now = deps.store.rotationServer(id);
+        if (!now?.enabled) throw new Error('switched off');
         const e = entryOf(...(key.split('/') as [string, string]))!;
-        await deps.config.write(id, [configEntry(e), configEntry(e)]);
+        await deps.config.write(id, [configEntry(e, now.mode), configEntry(e, now.mode)]);
       };
 
       const same = open.startedAt === s.match;
