@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Tier } from '@/lib/tiers';
+import type { Mode } from '../rotation/pool';
 
 export interface Link {
   discordId: string;
@@ -267,6 +268,8 @@ export const MIGRATIONS: string[] = [
   `ALTER TABLE rotation_servers ADD COLUMN later TEXT;
    UPDATE rotation_servers SET next_key = NULL WHERE next_key LIKE '%/DayStartClear';
    DELETE FROM rotation_scores WHERE entry_key LIKE '%/DayStartClear';`,
+  // v14: the modifier (rotation/pool.ts MODES) the weighted rotation writes on every map.
+  `ALTER TABLE rotation_servers ADD COLUMN mode TEXT NOT NULL DEFAULT 'limited';`,
 ];
 
 export interface RotationServer {
@@ -282,6 +285,8 @@ export interface RotationServer {
   later: string[];
   /** whether the pick reached the server */
   written: boolean;
+  /** the game modifier written on every map */
+  mode: Mode;
   /** the last problem; null when all is well */
   note: string | null;
   changedBy: string | null;
@@ -296,6 +301,7 @@ const toRotationServer = (r: Record<string, unknown>): RotationServer => ({
   nextKey: (r.next_key as string | null) ?? null,
   later: r.later ? (JSON.parse(String(r.later)) as string[]) : [],
   written: !!r.written,
+  mode: (r.mode as Mode | undefined) ?? 'limited',
   note: (r.note as string | null) ?? null,
   changedBy: (r.changed_by as string | null) ?? null,
   changedAt: (r.changed_at as number | null) ?? null,
@@ -460,6 +466,9 @@ export function openStore(file: string, migrations: string[] = MIGRATIONS) {
       ON CONFLICT (server_id) DO UPDATE SET enabled = excluded.enabled, saved = COALESCE(excluded.saved, saved),
         match = NULL, next_key = NULL, later = NULL, written = 0, note = NULL, changed_by = excluded.changed_by, changed_at = excluded.changed_at`),
     rotationPick: db.prepare('UPDATE rotation_servers SET match = ?, next_key = ?, later = ?, written = ?, note = ? WHERE server_id = ?'),
+    // written = 0: the job writes the pick again with the new mode, so it starts from the next match.
+    rotationMode: db.prepare(`INSERT INTO rotation_servers (server_id, mode) VALUES (?, ?)
+      ON CONFLICT (server_id) DO UPDATE SET mode = excluded.mode, written = 0`),
     rotationScores: db.prepare('SELECT entry_key, score FROM rotation_scores WHERE server_id = ?'),
     rotationScore: db.prepare(`INSERT INTO rotation_scores (server_id, entry_key, score) VALUES (?, ?, ?)
       ON CONFLICT (server_id, entry_key) DO UPDATE SET score = score + ?`),
@@ -660,6 +669,7 @@ export function openStore(file: string, migrations: string[] = MIGRATIONS) {
       void q.rotationSwitch.run(serverId, enabled ? 1 : 0, saved ? JSON.stringify(saved) : null, by, at),
     setRotationPick: (serverId: string, p: { match: string; nextKey: string | null; later?: string[]; written: boolean; note: string | null }) =>
       void q.rotationPick.run(p.match, p.nextKey, JSON.stringify(p.later ?? []), p.written ? 1 : 0, p.note, serverId),
+    setRotationMode: (serverId: string, mode: Mode) => void q.rotationMode.run(serverId, mode),
     /** Stored scores only; an entry never played isn't there (see rotation/pool.ts scoresOf). */
     rotationScores: (serverId: string) =>
       new Map((q.rotationScores.all(serverId) as { entry_key: string; score: number }[]).map((r) => [r.entry_key, r.score])),

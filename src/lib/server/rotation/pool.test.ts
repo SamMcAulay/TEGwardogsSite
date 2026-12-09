@@ -45,6 +45,8 @@ describe('weighted rotation pool', () => {
 
   test('config line in the game format', () => {
     expect(configEntry(entryOf('Bakurani', 'DayClear')!)).toBe('(Map="Kavkazi",Experiences="Bakurani_KOTH_02+KOTH_LimitedGear",Lighting="DayClear")');
+    expect(configEntry(entryOf('Ozeti', 'DayClear')!, 'infantry')).toContain('Experiences="Madrid_KOTH_01+KOTH_InfantryOnly"');
+    expect(configEntry(entryOf('Ozeti', 'DayClear')!, 'normal')).toContain('Experiences="Madrid_KOTH_01"');
   });
 });
 
