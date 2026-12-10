@@ -275,7 +275,7 @@ be tried before they reach `main`. It reads everything and acts on nothing.
 1. Push the branch to `staging` (`git push -f origin <branch>:staging`). CI publishes
    `ghcr.io/sammcaulay/tegwardogssite:sha-<commit>` and `:staging`; Deploy ignores it.
 2. On the VPS, once: make `.env.test` from `.env` without the action keys
-   (`WARCON_MOVE_TOKEN`, `WARCON_ROTATION_TOKEN`, `WARCON_SLOTS_TOKEN`, `PRIORITY_API_KEY`,
+   (`WARCON_MOVE_TOKEN`, `WARCON_ROTATION_TOKEN`, `WARCON_SLOTS_TOKEN`, `WARCON_QUEUE_TOKEN`, `PRIORITY_API_KEY`,
    `DISCORD_ROUNDS_CHANNEL_ID`, `DISCORD_PUBLIC_KEY`) and with `SITE_URL=https://test.tegwardogs.fyi`,
    `ALLOW_INDEXING=false` and `SITE_JOBS=off`. Seed its data from a snapshot of the live data.
 3. Each update: `docker pull …:staging && docker tag …:staging teg-wardogs-site:test`, then
