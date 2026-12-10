@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTiers, rawCaller, syncQueueTiers } from './queue-tiers';
+import { lastSeenTiers, parseTiers, rawCaller, syncQueueTiers } from './queue-tiers';
 
 const id = (n: number) => `765611980000000${String(n).padStart(2, '0')}`;
 
@@ -25,7 +25,7 @@ function fakeWarcon(servers: Record<string, Map<string, number>>, opts: { failSe
     else for (const p of body.playerIds) list.set(p, body.tier);
     return json({ result: { status: 200, body: 'OK' } });
   }) as typeof fetch;
-  return { raw: rawCaller('https://w', 'k', f), calls };
+  return { raw: rawCaller('https://w', 'k', f, 0), calls };
 }
 
 describe('syncQueueTiers', () => {
@@ -46,6 +46,9 @@ describe('syncQueueTiers', () => {
     const r = await syncQueueTiers(w.raw, ['eu', 'na'], [{ steamId: id(1), tier: 2 }]);
     expect(r).toEqual({ servers: 1, added: 1, removed: 0, failed: 1 });
     expect(na.get(id(1))).toBe(2);
+    // the staff page reads what the pass left, without asking the game again
+    expect(lastSeenTiers().get('na')?.tiers).toEqual(new Map([[id(1), 2]]));
+    expect(lastSeenTiers().get('eu')).toMatchObject({ tiers: null, error: expect.stringContaining('502') });
   });
 
   it('sends at most 500 ids a request', async () => {
@@ -58,6 +61,19 @@ describe('syncQueueTiers', () => {
     // a second pass reads all 11 pages and finds nothing to change
     const again = await syncQueueTiers(w.raw, ['eu'], want);
     expect(again).toEqual({ servers: 1, added: 0, removed: 0, failed: 0 });
+  });
+});
+
+describe('rawCaller', () => {
+  it('spaces its calls so a key stays under Warcon\'s 30 raw requests a minute', async () => {
+    const at: number[] = [];
+    const f = (async () => {
+      at.push(Date.now());
+      return new Response(JSON.stringify({ result: { status: 200, body: {} } }));
+    }) as unknown as typeof fetch;
+    const raw = rawCaller('https://w', 'k', f, 50);
+    await Promise.all([raw('s', 'GET', '/a'), raw('s', 'GET', '/b'), raw('s', 'GET', '/c')]);
+    expect(at[2] - at[0]).toBeGreaterThanOrEqual(95);
   });
 });
 
