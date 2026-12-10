@@ -127,6 +127,14 @@ export const wantedTiers = (store: Store): TierEntry[] => store.tiered().map((p)
 
 const g = globalThis as unknown as { __queueSync?: ReturnType<typeof setInterval>; __queueSyncRunning?: boolean };
 
+/** Reads a server's live tier list, for the staff page; null when no key is set. */
+export function queueReader(baseUrl: string): ((serverId: string) => Promise<TierEntry[]>) | null {
+  const token = (process.env.WARCON_QUEUE_TOKEN ?? '').trim();
+  if (!token) return null;
+  const raw = rawCaller(baseUrl, token);
+  return (serverId) => readTiers(raw, serverId);
+}
+
 export function startQueueTierSync(opts: { store: Store; baseUrl: string; serverIds: () => Promise<string[]>; intervalMs?: number }): void {
   const token = (process.env.WARCON_QUEUE_TOKEN ?? '').trim();
   if (g.__queueSync || !token) return;
