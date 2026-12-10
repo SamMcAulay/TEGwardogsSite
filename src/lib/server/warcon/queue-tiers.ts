@@ -20,9 +20,16 @@ export interface QueueSyncResult {
   failed: number;
 }
 
-/** POST {base}/api/servers/:id/rcon/raw, which answers the game's status and body. */
-export function rawCaller(baseUrl: string, token: string, doFetch: typeof fetch = fetch) {
+/**
+ * POST {base}/api/servers/:id/rcon/raw, which answers the game's status and body. Warcon lets a key
+ * make 30 raw requests a minute, so calls are spaced `gapMs` apart (2.1 s: 28 a minute at most).
+ */
+export function rawCaller(baseUrl: string, token: string, doFetch: typeof fetch = fetch, gapMs = 2_100) {
+  let next = 0;
   return async (serverId: string, method: string, path: string, body?: unknown): Promise<unknown> => {
+    const wait = next - Date.now();
+    next = Math.max(next, Date.now()) + gapMs;
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     const res = await doFetch(`${baseUrl}/api/servers/${encodeURIComponent(serverId)}/rcon/raw`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
@@ -75,8 +82,14 @@ export async function readTiers(raw: Raw, serverId: string): Promise<TierEntry[]
 }
 
 /** One server: take off who is gone or changed tier, then add who is missing, a tier at a time. */
-export async function syncServerTiers(raw: Raw, serverId: string, want: TierEntry[]): Promise<Omit<QueueSyncResult, 'servers'>> {
+export async function syncServerTiers(
+  raw: Raw,
+  serverId: string,
+  want: TierEntry[],
+): Promise<Omit<QueueSyncResult, 'servers'> & { tiers: Map<string, number> }> {
   const have = new Map((await readTiers(raw, serverId)).map((e) => [e.steamId, e.tier]));
+  // What the server holds after this pass: the read, with every change that went through.
+  const tiers = new Map(have);
   const wantMap = new Map(want.map((e) => [e.steamId, e.tier]));
   const remove = [...have].filter(([id, t]) => wantMap.get(id) !== t).map(([id]) => id);
   const add = want.filter((e) => have.get(e.steamId) !== e.tier);
@@ -85,6 +98,7 @@ export async function syncServerTiers(raw: Raw, serverId: string, want: TierEntr
     try {
       await raw(serverId, 'POST', '/v1/queue-tiers/remove', { playerIds: ids });
       r.removed += ids.length;
+      for (const id of ids) tiers.delete(id);
     } catch (e) {
       r.failed += ids.length;
       console.error('[queue] remove failed:', e instanceof Error ? e.message : e);
@@ -95,14 +109,32 @@ export async function syncServerTiers(raw: Raw, serverId: string, want: TierEntr
       try {
         await raw(serverId, 'POST', '/v1/queue-tiers', { tier, playerIds: ids });
         r.added += ids.length;
+        for (const id of ids) tiers.set(id, tier);
       } catch (e) {
         r.failed += ids.length;
         console.error('[queue] add failed:', e instanceof Error ? e.message : e);
       }
     }
   }
-  return r;
+  return { ...r, tiers };
 }
+
+export interface ServerTiers {
+  /** unix seconds of the pass */
+  at: number;
+  /** what the server held after it; null when it could not be read */
+  tiers: Map<string, number> | null;
+  error: string | null;
+}
+
+const g = globalThis as unknown as {
+  __queueSync?: ReturnType<typeof setInterval>;
+  __queueSyncRunning?: boolean;
+  __queueSeen?: Map<string, ServerTiers>;
+};
+
+/** Each server's tier list as the last sync left it, for the staff page; in memory, empty after a restart. */
+export const lastSeenTiers = (): Map<string, ServerTiers> => (g.__queueSeen ??= new Map());
 
 /** Every server in turn; one failing server does not stop the others. */
 export async function syncQueueTiers(raw: Raw, serverIds: string[], want: TierEntry[]): Promise<QueueSyncResult> {
@@ -110,12 +142,14 @@ export async function syncQueueTiers(raw: Raw, serverIds: string[], want: TierEn
   for (const id of serverIds) {
     try {
       const r = await syncServerTiers(raw, id, want);
+      lastSeenTiers().set(id, { at: Math.floor(Date.now() / 1000), tiers: r.tiers, error: r.failed ? `${r.failed} changes failed` : null });
       total.servers++;
       total.added += r.added;
       total.removed += r.removed;
       total.failed += r.failed;
     } catch (e) {
       total.failed++;
+      lastSeenTiers().set(id, { at: Math.floor(Date.now() / 1000), tiers: null, error: e instanceof Error ? e.message : String(e) });
       console.error(`[queue] server ${id} failed:`, e instanceof Error ? e.message : e);
     }
   }
@@ -125,15 +159,8 @@ export async function syncQueueTiers(raw: Raw, serverIds: string[], want: TierEn
 /** Linked members with a tier; the site's tiers 1–3 are the game's. */
 export const wantedTiers = (store: Store): TierEntry[] => store.tiered().map((p) => ({ steamId: p.steamId, tier: p.tier }));
 
-const g = globalThis as unknown as { __queueSync?: ReturnType<typeof setInterval>; __queueSyncRunning?: boolean };
-
-/** Reads a server's live tier list, for the staff page; null when no key is set. */
-export function queueReader(baseUrl: string): ((serverId: string) => Promise<TierEntry[]>) | null {
-  const token = (process.env.WARCON_QUEUE_TOKEN ?? '').trim();
-  if (!token) return null;
-  const raw = rawCaller(baseUrl, token);
-  return (serverId) => readTiers(raw, serverId);
-}
+/** Whether the sync has its key. */
+export const queueSyncConfigured = () => !!(process.env.WARCON_QUEUE_TOKEN ?? '').trim();
 
 export function startQueueTierSync(opts: { store: Store; baseUrl: string; serverIds: () => Promise<string[]>; intervalMs?: number }): void {
   const token = (process.env.WARCON_QUEUE_TOKEN ?? '').trim();

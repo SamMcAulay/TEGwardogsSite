@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { LocalTime } from '@/components/local-time';
-import { safe } from '@/components/section';
 import { Container, Empty, PageHeader, Panel, Stat, StatGrid } from '@/components/ui';
 import { int } from '@/lib/format';
 import type { Tier } from '@/lib/tiers';
@@ -10,8 +9,7 @@ import { TIERS } from '@/lib/tiers';
 import { currentAdmin } from '@/lib/server/accounts/admin';
 import { visibleServers } from '@/lib/server/data';
 import { jobState } from '@/lib/server/jobs';
-import { siteEnv } from '@/lib/server/warcon/env';
-import { queueReader } from '@/lib/server/warcon/queue-tiers';
+import { lastSeenTiers, queueSyncConfigured } from '@/lib/server/warcon/queue-tiers';
 import { AdminNav } from '../nav';
 
 // Staff only, like /admin: everyone else gets the ordinary 404.
@@ -23,12 +21,11 @@ export default async function QueuePage() {
   const gate = await currentAdmin();
   if (!gate) notFound();
   const members = gate.a.store.all().filter((l) => l.tier !== null);
-  const read = queueReader(siteEnv().warconBaseUrl);
-  const servers = await visibleServers();
-  // What each game server holds right now, read live; an Error when that server did not answer.
-  const live = read
-    ? await Promise.all(servers.map(async (s) => ({ ...s, tiers: await safe(read(s.id).then((l) => new Map(l.map((e) => [e.steamId, e.tier])))) })))
-    : [];
+  const read = queueSyncConfigured();
+  // What each game server held after the last sync. Not read live: Warcon allows the key 30 raw
+  // requests a minute, and the sync needs them.
+  const seen = lastSeenTiers();
+  const live = read ? (await visibleServers()).map((s) => ({ ...s, last: seen.get(s.id) ?? null })) : [];
   const job = jobState('queueTiers');
   const want = new Map(members.map((m) => [m.steamId, m.tier]));
 
@@ -76,16 +73,16 @@ export default async function QueuePage() {
                 </thead>
                 <tbody>
                   {live.map((s) => {
-                    if (s.tiers instanceof Error)
+                    if (!s.last?.tiers)
                       return (
                         <tr key={s.id}>
                           <td>{s.name}</td>
-                          <td colSpan={5} className="text-bad">
-                            Could not read: {s.tiers.message.slice(0, 120)}
+                          <td colSpan={5} className={s.last ? 'text-bad' : 'text-muted'}>
+                            {s.last ? `Could not read at the last sync: ${(s.last.error ?? '').slice(0, 120)}` : 'Not synced since the site started; check back in a minute.'}
                           </td>
                         </tr>
                       );
-                    const tiers = s.tiers;
+                    const tiers = s.last.tiers;
                     const count = (t: number) => [...tiers.values()].filter((x) => x === t).length;
                     const missing = members.filter((m) => tiers.get(m.steamId) !== m.tier).length;
                     const extra = [...tiers.keys()].filter((id) => !want.has(id)).length;
@@ -143,10 +140,10 @@ export default async function QueuePage() {
                             </Link>
                           </td>
                           {live.map((s) => {
-                            const at = s.tiers instanceof Error ? undefined : s.tiers.get(m.steamId);
+                            const at = s.last?.tiers?.get(m.steamId);
                             return (
                               <td key={s.id} className="text-center">
-                                {s.tiers instanceof Error ? (
+                                {!s.last?.tiers ? (
                                   <span className="text-dim">?</span>
                                 ) : at === t ? (
                                   <span className="text-good" aria-label="on this tier">✓</span>
