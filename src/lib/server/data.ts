@@ -65,6 +65,11 @@ export async function visibleServerIds(): Promise<string[]> {
   return visibleIds(null);
 }
 
+/** The servers the site shows, id and display name, in order. */
+export async function visibleServers(): Promise<{ id: string; name: string }[]> {
+  return (await serverList()).list.map((s) => ({ id: s.id, name: s.name }));
+}
+
 /** The org's all-time board (up to 10,000 players, every one with any time on), for history.db's daily snapshot. */
 export async function historyBoard() {
   const { list } = await serverList();

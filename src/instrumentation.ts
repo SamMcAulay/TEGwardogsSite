@@ -39,6 +39,9 @@ export async function register() {
       const { startSlotSync } = await import('./lib/server/warcon/slots');
       const { siteEnv } = await import('./lib/server/warcon/env');
       startSlotSync(a.store, siteEnv().warconBaseUrl);
+      // Queue tiers: only when WARCON_QUEUE_TOKEN is set.
+      const { startQueueTierSync } = await import('./lib/server/warcon/queue-tiers');
+      startQueueTierSync({ store: a.store, baseUrl: siteEnv().warconBaseUrl, serverIds: visibleServerIds });
       // Team balancer: idle until staff arm it on /admin/teambalance.
       const { startTeamBalancer } = await import('./lib/server/teambalance/run');
       const { warconActor } = await import('./lib/server/warcon/act');

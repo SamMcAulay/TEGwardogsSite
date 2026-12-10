@@ -35,6 +35,7 @@ const JOBS: { name: JobName; label: string; everyS: number; what: string }[] = [
   { name: 'rosters', label: 'Starting teams', everyS: 30, what: 'Records who is on each side two minutes into every match, for honest prediction tests' },
   { name: 'tierSync', label: 'Tier sync', everyS: 120, what: 'Re-checks linked members’ Discord roles' },
   { name: 'slotSync', label: 'Reserved slots', everyS: 600, what: 'Copies linked Prio 1 and 2 SteamIDs into the Warcon slot group' },
+  { name: 'queueTiers', label: 'Queue tiers', everyS: 600, what: 'Puts linked staff, Premium and Verified on each server’s queue tiers 1, 2 and 3' },
   { name: 'rounds', label: 'Round poster', everyS: 120, what: 'Posts finished rounds to Discord' },
   { name: 'alerts', label: 'Alerts', everyS: 60, what: 'Sends /notify DMs when servers fill up or maps start' },
   { name: 'teamBalance', label: 'Team balancer', everyS: 10, what: 'Evens the sides by skill on servers staff armed on Team balancer' },
