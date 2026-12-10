@@ -2,7 +2,8 @@
 // Premium 2, Verified 3, every 10 minutes. Warcon has no queue-tier feature, so this goes through
 // its "raw" action to the game's /v1/queue-tiers routes. The site owns each server's whole tier
 // list: anyone on it who is not a linked member with a tier is taken off. Reserved slots still come
-// before every tier. Needs WARCON_QUEUE_TOKEN, an org API key with only "Raw RCON".
+// before every tier. Tested on EU on 2026-12-10: add, read back and remove all as written here.
+// Needs WARCON_QUEUE_TOKEN, an org API key with only "Raw RCON".
 
 import type { Store } from '../accounts/store';
 import { jobRan } from '../jobs';
@@ -61,9 +62,21 @@ const chunks = <T>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / CHUNK)
 
 type Raw = ReturnType<typeof rawCaller>;
 
+/** The server's whole tier list: the game answers at most 100 a read, with the list's `total`. */
+export async function readTiers(raw: Raw, serverId: string): Promise<TierEntry[]> {
+  const all: TierEntry[] = [];
+  for (;;) {
+    const body = await raw(serverId, 'GET', `/v1/queue-tiers?limit=100&offset=${all.length}`);
+    const page = parseTiers(body);
+    all.push(...page);
+    const total = Number((body as { total?: unknown }).total);
+    if (page.length === 0 || !(all.length < total)) return all;
+  }
+}
+
 /** One server: take off who is gone or changed tier, then add who is missing, a tier at a time. */
 export async function syncServerTiers(raw: Raw, serverId: string, want: TierEntry[]): Promise<Omit<QueueSyncResult, 'servers'>> {
-  const have = new Map(parseTiers(await raw(serverId, 'GET', '/v1/queue-tiers')).map((e) => [e.steamId, e.tier]));
+  const have = new Map((await readTiers(raw, serverId)).map((e) => [e.steamId, e.tier]));
   const wantMap = new Map(want.map((e) => [e.steamId, e.tier]));
   const remove = [...have].filter(([id, t]) => wantMap.get(id) !== t).map(([id]) => id);
   const add = want.filter((e) => have.get(e.steamId) !== e.tier);

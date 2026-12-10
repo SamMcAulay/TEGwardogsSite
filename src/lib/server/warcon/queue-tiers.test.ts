@@ -14,7 +14,13 @@ function fakeWarcon(servers: Record<string, Map<string, number>>, opts: { failSe
     calls.push(`${server} ${method} ${path}${body ? ' ' + JSON.stringify(body) : ''}`);
     if (server === opts.failServer) return json({ message: 'offline' }, 502);
     const list = servers[server];
-    if (method === 'GET') return json({ result: { status: 200, body: { players: [...list].map(([steamId, tier]) => ({ steamId, tier })) } } });
+    if (method === 'GET') {
+      // as the game: at most 100 a read, from ?offset=
+      const q = new URL(path, 'http://x').searchParams;
+      const all = [...list].map(([steamId, tier]) => ({ steamId, tier }));
+      const offset = Number(q.get('offset') ?? 0);
+      return json({ result: { status: 200, body: { queueTiers: all.slice(offset, offset + 100), total: all.length, offset, limit: 100 } } });
+    }
     if (path === '/v1/queue-tiers/remove') for (const p of body.playerIds) list.delete(p);
     else for (const p of body.playerIds) list.set(p, body.tier);
     return json({ result: { status: 200, body: 'OK' } });
@@ -49,6 +55,9 @@ describe('syncQueueTiers', () => {
     await syncQueueTiers(w.raw, ['eu'], want);
     expect(eu.size).toBe(1001);
     expect(w.calls.filter((c) => c.includes('POST'))).toHaveLength(3);
+    // a second pass reads all 11 pages and finds nothing to change
+    const again = await syncQueueTiers(w.raw, ['eu'], want);
+    expect(again).toEqual({ servers: 1, added: 0, removed: 0, failed: 0 });
   });
 });
 
